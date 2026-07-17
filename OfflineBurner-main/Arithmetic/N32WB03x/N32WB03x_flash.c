@@ -204,6 +204,19 @@ int8_t n32wb03x_write_prepare_staged(uint32_t buf_offset, const uint8_t *data, u
     return 0;
 }
 
+int8_t n32wb03x_write_prepare_staged_multi(uint8_t port_mask, uint32_t buf_offset,
+                                           const uint8_t *data, uint32_t len,
+                                           uint8_t *fail_mask_out) {
+    if ((data == NULL) || (len == 0U) || ((len & 3U) != 0U)) {
+        return -1;
+    }
+    if ((buf_offset + len) > N32WB03X_PROGRAM_CHUNK_SIZE) {
+        return -1;
+    }
+    return swd_write_memory_multi(port_mask, N32WB03X_DATA_BUF + buf_offset, (uint8_t *) data, len,
+                                  fail_mask_out);
+}
+
 int8_t n32wb03x_write_launch(uint32_t addr, uint32_t len) {
     uint32_t offset;
 

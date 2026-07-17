@@ -61,6 +61,7 @@ typedef struct {
         uint32_t ProgMs;
         uint32_t VerifyMs;
         uint32_t StageMs;
+        uint32_t ProgRamWriteMs; /* Host 写目标 RAM 累计（含 multi / 单口） */
     } Info;
 } BurnerCtrl_t;
 

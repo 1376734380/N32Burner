@@ -363,6 +363,7 @@
                     <state>$PROJ_DIR$\..</state>
                     <state>$PROJ_DIR$\..\Arithmetic\N32WB03x</state>
                     <state>$PROJ_DIR$\..\User</state>
+                    <state>$PROJ_DIR$\..\readme</state>
                 </option>
                 <option>
                     <name>CCStdIncCheck</name>
@@ -3269,6 +3270,9 @@
             <name>$PROJ_DIR$\..\Board\SwdsPort.h</name>
         </file>
         <file>
+            <name>$PROJ_DIR$\..\Board\SwdsPort_Bitbang.h</name>
+        </file>
+        <file>
             <name>$PROJ_DIR$\..\Board\SwdsPort_Config.h</name>
         </file>
     </group>
@@ -3331,6 +3335,9 @@
                 </file>
                 <file>
                     <name>$PROJ_DIR$\..\Library\CMSIS-DAP\Source\SW_DP.c</name>
+                </file>
+                <file>
+                    <name>$PROJ_DIR$\..\Library\CMSIS-DAP\Source\SW_DP_multi.c</name>
                 </file>
             </group>
         </group>
@@ -3517,6 +3524,12 @@
                 </file>
             </group>
         </group>
+    </group>
+    <group>
+        <name>readme</name>
+        <file>
+            <name>$PROJ_DIR$\..\readme\修改SWD端口相关信息</name>
+        </file>
     </group>
     <group>
         <name>User</name>

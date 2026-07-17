@@ -1,0 +1,66 @@
+如果需要修改SWD端口，则需要修改以下信息：
+
+1.修改SWD端口数和生效路数
+位置:位于Board\SwdsPort_Config.h下
+SWDS_PORT_COUNT:SWD端口数 
+SWDS_PORT_ENABLE_MASK:SWD端口生效掩码
+修改方式:
+使用#define进行定义
+SWDS_PORT_COUNT:直接填入十进制数值即可，比如#define SWDS_PORT_COUNT 4就是有4个SWD端口
+SWDS_PORT_ENABLE_MASK:填入十六进制数值，需要由二进制数据转化来，每一位代表一个SWD端口，生效为1，不生效为0
+比如#define SWDS_PORT_ENABLE_MASK 0x1FU
+其中0x1F=00011111=端口0-端口4,即从端口0到端口4都生效
+如果换成0x16=00010110则是端口1,2,4生效,端口0,3不生效
+
+2.修改SWD端口对应的GPIO
+位置:位于Board\SwdsPort_Config.h下
+SWDSX_SWCLK_PORT--------\（该引脚所在端口组，比如GPIOA）
+SWDSX_SWCLK_PIN---------SWD第X号端口的CLK引脚（该引脚的位掩码，比如GPIO_Pin_9）
+SWDSX_SWCLK_BIT---------/（该引脚的编号，比如9)
+SWDSX_SWDIO_O_PORT--------\
+SWDSX_SWDIO_O_PIN---------SWD第X号端口的DIO输出引脚（当只有一路DIO时输入引脚与输出引脚一致） 
+SWDSX_SWDIO_O_BIT---------/ 
+SWDSX_SWDIO_I_PORT--------\
+SWDSX_SWDIO_I_PIN---------SWD第X号端口的DIO输入引脚（当只有一路DIO时输入引脚与输出引脚一致） 
+SWDSX_SWDIO_I_BIT---------/ 
+SWDSX_nRST_PORT--------\   
+SWDSX_nRST_PIN---------SWD第X号端口的nRST引脚    
+SWDSX_nRST_BIT---------/    
+SWDSX_DONE_PORT--------\   
+SWDSX_DONE_PIN---------SWD第X号端口的状态指示引脚    
+SWDSX_DONE_BIT---------/    
+修改方式:
+使用#define进行定义
+SWDSX_SWCLK_PORT:填入GPIOA,GPIOB等端口组，比如#define SWDSX_SWCLK_PORT GPIOA
+SWDSX_SWCLK_PIN:填入GPIO_Pin_9等位掩码，比如#define SWDSX_SWCLK_PIN GPIO_Pin_9
+SWDSX_SWCLK_BIT:填入9等编号，比如#define SWDSX_SWCLK_BIT 9  
+剩余引脚的定义方法同上
+
+3.修改SWD端口的设置表
+SwdsPort_Config[SWDS_PORT_COUNT]
+位置:位于Board\SwdsPort.c下
+SwdsPortPin_t:SWD端口结构体，内容为CLK,DIO等各个引脚的相关信息
+SwdsPort_Config:SWD端口数组，类型为SwdsPortPin_t，程序以该数组的内容设置各个SWD端口
+SWDS_PORT_ENTRY:函数宏，往其中填入一个SWD端口的各种信息之后就会产生一个同内容的SwdsPortPin_t结构体
+修改方式:往SwdsPort.c下的SwdsPort_Config数组添加SWDS_PORT_ENTRY函数宏，并附带上相关内容，就会使SwdsPort_Config数组多一个成员，从而增加一个SWD端口
+比如:SWDS_PORT_ENTRY(SWDSX_SWCLK_PORT, SWDSX_SWCLK_PIN, SWDSX_SWCLK_BIT,
+                    SWDSX_SWDIO_O_PORT, SWDSX_SWDIO_O_PIN, SWDSX_SWDIO_O_BIT,
+                    SWDSX_SWDIO_I_PORT, SWDSX_SWDIO_I_PIN, SWDSX_SWDIO_I_BIT,
+                    SWDSX_nRST_PORT, SWDSX_nRST_PIN, SWDSX_nRST_BIT,
+                    SWDSX_DONE_PORT, SWDSX_DONE_PIN, SWDSX_DONE_BIT, EXIST(填1或者0))
+就是X号SWD端口的CLK,DIO等各种引脚信息。
+另外SWDSX_DONE就是该端口的STA引脚，如果有STA引脚则正常填写PORT,PIN和BIT信息，EXIST参数填1即可
+如果没有STA引脚，则填(GPIO_TypeDef *)0, 0, 0, 0即可
+
+4.修改程序启动的GPIO时钟和引脚复用功能等
+SwdsPort_Init(void)
+位置:位于Board\SwdsPort.c下
+RCC_APB2PeriphClockCmd:使能的GPIO时钟
+GPIO_PinRemapConfig:引脚重映射函数，有些引脚的默认功能并非GPIO，如果要将这些引脚作为SWD端口的引脚使用，则需要将其重映射为GPIO，
+然后才能将其变为SWD端口的功能引脚
+修改方式:前往SwdsPort_Init()函数进行修改
+如果使用的引脚涉及其他时钟，比如PD1，PE，则需要在RCC_APB2PeriphClockCmd函数中或上新的时钟
+比如改为RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | GPIOB | GPIOC | GPIOD |GPIOE, ENABLE)
+注:上述的GPIOB-GPIOE是简略写法，实际修改时要跟GPIOA一样添加上RCC_APB2Periph_的前缀
+如果涉及到其他引脚的复用，则需要添加或修改GPIO_PinRemapConfig函数，使用其他重映射宏
+重映射宏的定义可前往stm32f10x_gpio.h查看，其他内核的STM32芯片同理

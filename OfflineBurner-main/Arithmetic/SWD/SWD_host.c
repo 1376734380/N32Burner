@@ -7,6 +7,7 @@
 #include "DAP.h"
 #include "DAP_config.h"
 #include "SwdsPort.h"
+#include "SwdsPort_Bitbang.h"
 #include "debug_cm.h"
 
 #define NVIC_Addr (0xe000e000)
@@ -53,6 +54,13 @@ static DAP_STATE dap_state;
 
 static DAP_STATE s_dap_port_cache[SWD_DAP_PORT_MAX];
 static uint8_t   s_dap_port_valid[SWD_DAP_PORT_MAX];
+
+swd_multi_stats_t swd_multi_stats;
+
+void swd_multi_stats_reset(void) {
+    swd_multi_stats.hit_bytes    = 0U;
+    swd_multi_stats.fallback_cnt = 0U;
+}
 
 /**
  * @brief  延时函数
@@ -911,6 +919,176 @@ int8_t swd_write_memory(uint32_t address, uint8_t* data, uint32_t size) {
 
     return 0;
 }
+
+#if BURNER_SWD_MULTI_WRITE_ENABLE
+/**
+ * Lockstep DRW burst write on port_mask. CSW/TAR must already match on each port.
+ * On failure sets *fail_mask_out to the attempted mask (caller falls back serially).
+ */
+static int8_t swd_drw_write_burst_fast_multi(uint8_t port_mask, const uint8_t *data,
+                                             uint32_t words, uint8_t *fail_mask_out) {
+    const uint32_t req = (uint32_t) (SWD_REG_AP | SWD_REG_W | (3 << 2));
+    uint32_t       w;
+    uint8_t        acks[SWDS_PORT_COUNT];
+
+    if (fail_mask_out != NULL) {
+        *fail_mask_out = 0U;
+    }
+
+    port_mask = SwdsPort_MultiWriteEligibleMask(port_mask);
+    if ((port_mask == 0U) || (words == 0U) || (data == NULL)) {
+        if (fail_mask_out != NULL) {
+            *fail_mask_out = port_mask;
+        }
+        return -1;
+    }
+
+    SwdsPort_SetupMask(port_mask);
+
+    for (w = 0U; w < words; w++) {
+        uint32_t val = (uint32_t) data[0] | ((uint32_t) data[1] << 8) |
+                       ((uint32_t) data[2] << 16) | ((uint32_t) data[3] << 24);
+        uint32_t retry;
+        uint8_t  done = 0U;
+
+        data += 4;
+
+        for (retry = 0U; retry < MAX_SWD_RETRY; retry++) {
+            uint8_t ack = SWD_TransferWriteMulti(port_mask, req, val, acks);
+
+            if (ack == DAP_TRANSFER_OK) {
+                done = 1U;
+                break;
+            }
+            if (ack == DAP_TRANSFER_WAIT) {
+                continue;
+            }
+            /* Mixed / FAULT / error: abort multi; RAM may be partially written. */
+            if (fail_mask_out != NULL) {
+                *fail_mask_out = port_mask;
+            }
+            swd_multi_stats.fallback_cnt++;
+            return -1;
+        }
+
+        if (done == 0U) {
+            if (fail_mask_out != NULL) {
+                *fail_mask_out = port_mask;
+            }
+            swd_multi_stats.fallback_cnt++;
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
+/**
+ * @brief Write the same buffer to the same address on multiple SWD ports (lockstep DRW).
+ * @note  Serially aligns CSW/TAR per port, then lockstep-bursts DRW. On failure,
+ *        *fail_mask_out names ports that need a serial swd_write_memory fallback.
+ *        Dual-line Port0 is excluded from the multi mask.
+ */
+int8_t swd_write_memory_multi(uint8_t port_mask, uint32_t address, uint8_t *data, uint32_t size,
+                              uint8_t *fail_mask_out) {
+    uint8_t  eligible;
+    uint8_t  p;
+    uint8_t  fail = 0U;
+    uint32_t size_in_words;
+    uint8_t  tmp_in[4];
+    uint8_t  req;
+    uint8_t  ack;
+
+    if (fail_mask_out != NULL) {
+        *fail_mask_out = 0U;
+    }
+
+    if ((data == NULL) || (size == 0U) || ((size & 3U) != 0U) || ((address & 3U) != 0U)) {
+        return -1;
+    }
+
+    eligible = SwdsPort_MultiWriteEligibleMask(port_mask);
+    if (SwdsPort_MaskPopcount(eligible) < 2U) {
+        /* Not worth lockstep — caller should use single-port path. */
+        if (fail_mask_out != NULL) {
+            *fail_mask_out = port_mask;
+        }
+        swd_multi_stats.fallback_cnt++;
+        return -1;
+    }
+
+    size_in_words = size / 4U;
+
+    /* Serial: set CSW + TAR on each port (DAP view must match before lockstep). */
+    for (p = 0U; p < SWDS_PORT_COUNT; p++) {
+        if (((eligible >> p) & 1U) == 0U) {
+            continue;
+        }
+        SwdsPort_Select(p);
+        if (swd_write_ap(AP_CSW, CSW_VALUE | CSW_SIZE32) != 0) {
+            fail |= (uint8_t) (1U << p);
+            continue;
+        }
+        req = SWD_REG_AP | SWD_REG_W | (1 << 2);
+        int2array(tmp_in, address, 4);
+        if (swd_transfer_retry(req, (uint32_t *) tmp_in) != 0x01) {
+            fail |= (uint8_t) (1U << p);
+        }
+    }
+
+    if (fail != 0U) {
+        if (fail_mask_out != NULL) {
+            *fail_mask_out = eligible; /* full eligible set: safest serial redo */
+        }
+        swd_multi_stats.fallback_cnt++;
+        return -1;
+    }
+
+    if (swd_drw_write_burst_fast_multi(eligible, data, size_in_words, &fail) != 0) {
+        if (fail_mask_out != NULL) {
+            *fail_mask_out = (fail != 0U) ? fail : eligible;
+        }
+        return -1;
+    }
+
+    /* Serial dummy RDBUFF flush per port */
+    for (p = 0U; p < SWDS_PORT_COUNT; p++) {
+        if (((eligible >> p) & 1U) == 0U) {
+            continue;
+        }
+        SwdsPort_Select(p);
+        req = SWD_REG_DP | SWD_REG_R | SWD_REG_ADR(DP_RDBUFF);
+        ack = swd_transfer_retry(req, NULL);
+        if (ack != 0x01) {
+            fail |= (uint8_t) (1U << p);
+        }
+        swd_dap_port_save(p);
+    }
+
+    if (fail != 0U) {
+        if (fail_mask_out != NULL) {
+            *fail_mask_out = eligible;
+        }
+        swd_multi_stats.fallback_cnt++;
+        return -1;
+    }
+
+    swd_multi_stats.hit_bytes += size * (uint32_t) SwdsPort_MaskPopcount(eligible);
+    return 0;
+}
+#else /* !BURNER_SWD_MULTI_WRITE_ENABLE */
+int8_t swd_write_memory_multi(uint8_t port_mask, uint32_t address, uint8_t *data, uint32_t size,
+                              uint8_t *fail_mask_out) {
+    (void) address;
+    (void) data;
+    (void) size;
+    if (fail_mask_out != NULL) {
+        *fail_mask_out = port_mask;
+    }
+    swd_multi_stats.fallback_cnt++;
+    return -1;
+}
+#endif /* BURNER_SWD_MULTI_WRITE_ENABLE */
 
 /**
  * @brief  写入调试状态到目标核心

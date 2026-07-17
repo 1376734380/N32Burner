@@ -8,6 +8,7 @@
 #include "SPI_Flash.h"
 #include "SWD_host.h"
 #include "SwdsPort.h"
+#include "SwdsPort_Bitbang.h"
 #include "buzzer.h"
 #include "heap.h"
 #include "hw_config.h"
@@ -21,6 +22,10 @@ BurnerCtrl_t BurnerCtrl[BURNER_PORT_COUNT];
 
 static uint8_t *s_port_buffer[BURNER_PORT_COUNT];
 static uint8_t  s_burner_inited = 0;
+
+/* PROG_SPI_READ substep: full SPI+prepare+launch vs launch-only after multi prepare */
+#define BR_PROG_SUB_FULL   0U
+#define BR_PROG_SUB_LAUNCH 1U
 
 typedef enum {
     BR_STEP_ENTRY = 0,
@@ -350,6 +355,7 @@ void Burner_BatchBegin(uint8_t ready_count) {
 
     s_batch_start_tick    = SysTick_Get();
     s_batch_timing_active = 1;
+    swd_multi_stats_reset();
 
     for (p = 0; p < BURNER_PORT_COUNT; p++) {
         if (!SWDS_PORT_ENABLED(p)) {
@@ -782,6 +788,21 @@ static BurnerStepResult_t Burner_RunStep(uint8_t port) {
                 return BR_STEP_RESULT_YIELD;
             }
 
+#if BURNER_SWD_MULTI_WRITE_ENABLE
+            /*��������˵ײ��·д����ǰ��Burner_TryMultiProgPrepare���־��Ѿ�����SPI��д��RAM��*/
+            if (ctx->substep == BR_PROG_SUB_LAUNCH) {
+              //����ֻ��Ҫ����launch,����¼Ŀ�����Ƭ��дFlash����
+                if (n32wb03x_write_launch(ctx->prog_target_addr, ctx->prog_write_cnt) != 0) {
+                    ctx->substep = BR_PROG_SUB_FULL;
+                    Burner_RunFail(port, BURNER_ERROR_N32_WRITE);
+                    return BR_STEP_RESULT_FAIL;
+                }
+                ctx->substep = BR_PROG_SUB_FULL;
+                ctx->step    = BR_STEP_PROG_POLL;
+                return BR_STEP_RESULT_YIELD;
+            }
+#endif
+
             if ((ctrl->Info.ProgramSize - ctrl->Info.FinishSize) > N32_PROGRAM_CHUNK_SIZE) {
                 rw_cnt = N32_PROGRAM_CHUNK_SIZE;
             } else {
@@ -816,7 +837,12 @@ static BurnerStepResult_t Burner_RunStep(uint8_t port) {
                     BurnerConfigInfo.FileAddress + ctrl->Info.FinishSize,
                     ctrl->Info.FinishSize, NULL, NULL);
             }
-            ctrl->Info.StageMs += (SysTick_Get() - stage_t0);
+            {
+                uint32_t dt = SysTick_Get() - stage_t0;
+
+                ctrl->Info.StageMs += dt;
+                ctrl->Info.ProgRamWriteMs += dt;
+            }
             if (prog_err != BURNER_ERROR_NONE) {
                 Burner_RunFail(port, prog_err);
                 return BR_STEP_RESULT_FAIL;
@@ -1015,11 +1041,212 @@ static void Burner_SchedStart(void) {
 
 #define BURNER_INTERLEAVE_MAX_BURST 64U
 
+#if BURNER_SWD_MULTI_WRITE_ENABLE
+/*
+ * ��̶����ϣ�����дĿ�� RAM����һ�οɶ�� lockstep�������� Init/����/launch/У�飩��
+ * �� ��2 �����߿�ͬ���� PROG_SPI_READ���� FinishSize ��ͬ��ͬһ�ļ�ƫ�ƣ�ʱ��
+ * SPI ֻ��һ��̼����� lockstep д���Ŀ�� RAM����󽫸��ڱ�Ϊ BR_PROG_SUB_LAUNCH��
+ * �ɺ��� Burner_RunStep ִֻ�� write_launch��launch �������ǵ��� SWD����
+ * ʧ���򲻸� substep���� tick ���������ԭ���� Burner_N32ProgramBlock��
+ */
+static void Burner_TryMultiProgPrepare(void) {
+    uint8_t  p;
+    uint8_t  ref_port = 0xFF;
+    uint32_t ref_fs   = 0U;
+    uint8_t  cand_mask = 0U;
+    uint8_t  eligible;
+    uint8_t  shared_port;
+    uint8_t *shared;
+    uint32_t rw_cnt;
+    uint32_t offset;
+    uint32_t file_addr;
+    uint32_t target_addr;
+    uint32_t t0;
+    uint32_t dt;
+    uint8_t  fail_mask = 0U;
+
+    /*
+     * ֻ����ͬʱ������Щ�����Ŀڣ�
+     * - �ڱ��� s_active_mask �״̬ RUNNING
+     * - ������ BR_STEP_PROG_SPI_READ
+     * - substep == BR_PROG_SUB_FULL����û�� multi ׼������
+     * - ��������û����
+     * - FinishSize ��ο�����ͬ��ͬһ�ļ�ƫ�ƣ�����дͬһ���ݣ�
+     */
+    for (p = 0U; p < BURNER_PORT_COUNT; p++) {
+        BurnerCtrl_t  *ctrl;
+        BurnerRunCtx_t *ctx;
+
+        if ((s_active_mask & (1U << p)) == 0U) {
+            continue;
+        }
+        ctrl = &BurnerCtrl[p];
+        ctx  = &s_run_ctx[p];
+        if (ctrl->State != BURNER_STATE_RUNNING) {
+            continue;
+        }
+        if (ctx->step != BR_STEP_PROG_SPI_READ) {
+            continue;
+        }
+        if (ctx->substep != BR_PROG_SUB_FULL) {
+            continue;
+        }
+        if (ctrl->Info.ProgramSize <= ctrl->Info.FinishSize) {
+            continue;
+        }
+        if (ref_port == 0xFF) {
+            ref_port = p;
+            ref_fs   = ctrl->Info.FinishSize;
+        }
+        if (ctrl->Info.FinishSize != ref_fs) {
+            continue;
+        }
+        cand_mask |= (uint8_t) (1U << p);
+    }
+
+    eligible = SwdsPort_MultiWriteEligibleMask(cand_mask);
+    /*
+     * ������ 2 �����߿ڣ�Port0 ˫�߻ᱻ�޵�����ֱ�ӷ��أ�
+     * �� tick ���ߺ���ĵ��ڽ�����
+     */
+    if (SwdsPort_MaskPopcount(eligible) < 2U) {
+        return;
+    }
+
+    /* ѡһ�� eligible �ڵ� Buffer ��Ϊ SPI ���������壨����������ͬ������ÿ�ڸ����� */
+    shared_port = 0xFF;
+    for (p = 0U; p < BURNER_PORT_COUNT; p++) {
+        if (((eligible >> p) & 1U) != 0U) {
+            shared_port = p;
+            break;
+        }
+    }
+    if ((shared_port >= BURNER_PORT_COUNT) || (s_port_buffer[shared_port] == NULL)) {
+        return;
+    }
+    shared = s_port_buffer[shared_port];
+
+     /* ���ο���ʣ�೤��ȷ�������С������ N32_PROGRAM_CHUNK_SIZE�����Լ� SPI/Ŀ���ַ */
+    {
+        BurnerCtrl_t *ref = &BurnerCtrl[shared_port];
+
+        if ((ref->Info.ProgramSize - ref->Info.FinishSize) > N32_PROGRAM_CHUNK_SIZE) {
+            rw_cnt = N32_PROGRAM_CHUNK_SIZE;
+        } else {
+            rw_cnt = ref->Info.ProgramSize - ref->Info.FinishSize;
+        }
+        file_addr   = BurnerConfigInfo.FileAddress + ref->Info.FinishSize;
+        target_addr = Burner_N32ResolveFlashAddr(BurnerConfigInfo.FlashAddress + ref->Info.FinishSize);
+    }
+
+     /* multi дǰ����� Select + ��֤ SWD �Ự�������˴����ǵ���·���� */
+    for (p = 0U; p < BURNER_PORT_COUNT; p++) {
+        if (((eligible >> p) & 1U) == 0U) {
+            continue;
+        }
+        SwdsPort_Select(p);
+        if (Burner_SwdEnsureReady(p, 0U) == 0U) {
+            return;
+        }
+    }
+
+    /*
+     * �� CONFIG_BUFFER_SIZE �ֶΣ�SPI ��һ�� ������ѡ������� CRC ���� ��
+     * ĩ�� 4 �ֽڶ����� 0xFF �� lockstep д���Ŀ�� DATA_BUF��
+     * ��һ�ֶ� multi ʧ�������η��������� LAUNCH�����˵���·����
+     */
+    t0     = SysTick_Get();
+    offset = 0U;
+    while (offset < rw_cnt) {
+        uint32_t piece = rw_cnt - offset;
+        uint32_t stage_len;
+
+        if (piece > CONFIG_BUFFER_SIZE) {
+            piece = CONFIG_BUFFER_SIZE;
+        }
+        SPI_FLASH_Read(shared, file_addr + offset, piece);
+
+#if BURNER_N32_VERIFY_CRC_CACHE
+        if (BurnerConfigInfo.Verify != 0U) {
+            for (p = 0U; p < BURNER_PORT_COUNT; p++) {
+                BurnerRunCtx_t *ctx;
+
+                if (((eligible >> p) & 1U) == 0U) {
+                    continue;
+                }
+                ctx = &s_run_ctx[p];
+                if ((ctx->n32_exp_crc_1k == NULL) &&
+                    (Burner_N32ExpCrcCacheEnsure(ctx, BurnerCtrl[p].Info.ProgramSize) == 0U)) {
+                    return;
+                }
+                {
+                    uint32_t seg_idx = (BurnerCtrl[p].Info.FinishSize + offset) / CONFIG_BUFFER_SIZE;
+
+                    if (seg_idx < N32_MAX_FILE_CRC_SEGS) {
+                        ctx->n32_exp_crc_1k[seg_idx] = CRC32_Update(0, shared, piece);
+                        if ((seg_idx + 1U) > ctx->n32_exp_crc_seg_count) {
+                            ctx->n32_exp_crc_seg_count = (uint16_t) (seg_idx + 1U);
+                        }
+                    }
+                }
+            }
+        }
+#endif
+
+        stage_len = piece;
+        if ((offset + piece) >= rw_cnt) {
+            stage_len = Burner_ProgramAlignUp(piece, 4U);
+            if (stage_len > piece) {
+                memset(shared + piece, 0xFF, stage_len - piece);
+            }
+        }
+
+        fail_mask = 0U;
+        if (n32wb03x_write_prepare_staged_multi(eligible, offset, shared, stage_len, &fail_mask) !=
+            0) {
+            s_swd_init_port = 0xFF;
+            return;
+        }
+        offset += piece;
+    }
+
+    /*
+     * �ɹ�����¼��������������ڱ�Ϊ BR_PROG_SUB_LAUNCH��
+     * ���� RunStep �� PROG_SPI_READ ��ֻ�� write_launch�������ظ� SPI/д RAM��
+     */
+    dt = SysTick_Get() - t0;
+    for (p = 0U; p < BURNER_PORT_COUNT; p++) {
+        BurnerRunCtx_t *ctx;
+
+        if (((eligible >> p) & 1U) == 0U) {
+            continue;
+        }
+        ctx                     = &s_run_ctx[p];
+        ctx->prog_chunk         = rw_cnt;
+        ctx->prog_write_cnt     = Burner_AlignUp(rw_cnt, 4U);
+        ctx->prog_target_addr   = target_addr;
+        ctx->substep            = BR_PROG_SUB_LAUNCH;
+        BurnerCtrl[p].Info.ProgRamWriteMs += dt;
+        BurnerCtrl[p].Info.StageMs += dt;
+#if BURNER_N32_VERIFY_CRC_CACHE
+        if (BurnerConfigInfo.Verify != 0U) {
+            ctx->n32_exp_crc_valid = 1U;
+        }
+#endif
+    }
+    s_swd_init_port = 0xFF;
+}
+#endif /* BURNER_SWD_MULTI_WRITE_ENABLE */
+
 static void Burner_TaskInterleave(void) {
     uint8_t active_count = 0;
     uint8_t burst        = 0;
     uint8_t progressed;
     uint8_t p;
+
+#if BURNER_SWD_MULTI_WRITE_ENABLE
+    Burner_TryMultiProgPrepare();
+#endif
 
     for (p = 0; p < BURNER_PORT_COUNT; p++) {
         if ((s_active_mask & (1U << p)) != 0) {
@@ -1096,16 +1323,19 @@ void Burner_Task(void) {
 
     Burner_InitPorts();
 
+    /*�����ʱ����USBģʽ*/
     if (USB_StateGet() != 0) {
-        Burner_LockAllPorts();
+        Burner_LockAllPorts();//��������SWD�ڣ���ֹͣ�κ�SWD����
         return;
     }
 
+    /*������Ѿ�������¼���̵Ŀ�*/
     if (s_active_mask != 0) {
-        Burner_TaskInterleave();
+        Burner_TaskInterleave();//�����ƽ�������¼��ÿһ�ڵĲ���
         return;
     }
 
+    /*����п��Կ�ʼ��¼�Ŀ�*/
     start_count = Burner_CountStartPorts();
     if (start_count != 0) {
         Burner_BatchBegin(start_count);
@@ -1113,6 +1343,7 @@ void Burner_Task(void) {
         return;
     }
 
+    /*���һ�ָ�SWD�ڵ�״̬*/
     for (p = 0; p < BURNER_PORT_COUNT; p++) {
         if (!SWDS_PORT_ENABLED(p)) {
             continue;
@@ -1121,6 +1352,7 @@ void Burner_Task(void) {
         Burner_DetectionPort(p);
     }
 
+    /*������μ�ⷢ�����µĿ�ʼ��¼�Ŀ�*/
     start_count = Burner_CountStartPorts();
     if (start_count != 0) {
         Burner_BatchBegin(start_count);

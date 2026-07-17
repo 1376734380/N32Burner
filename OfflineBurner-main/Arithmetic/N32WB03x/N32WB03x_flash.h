@@ -30,6 +30,9 @@ int8_t              n32wb03x_erase_launch(uint32_t addr);
 swd_syscall_state_t n32wb03x_erase_poll(int32_t *result);
 int8_t              n32wb03x_write_prepare(const uint8_t *data, uint32_t len);
 int8_t              n32wb03x_write_prepare_staged(uint32_t buf_offset, const uint8_t *data, uint32_t len);
+int8_t              n32wb03x_write_prepare_staged_multi(uint8_t port_mask, uint32_t buf_offset,
+                                                        const uint8_t *data, uint32_t len,
+                                                        uint8_t *fail_mask_out);
 int8_t              n32wb03x_write_launch(uint32_t addr, uint32_t len);
 swd_syscall_state_t n32wb03x_write_poll(int32_t *result);
 int8_t              n32wb03x_read_launch(uint32_t addr, uint32_t len);

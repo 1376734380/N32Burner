@@ -43,6 +43,19 @@ int8_t  swd_read_ap(uint32_t adr, uint32_t* val);
 int8_t  swd_write_ap(uint32_t adr, uint32_t val);
 int8_t  swd_read_memory(uint32_t address, uint8_t* data, uint32_t size);
 int8_t  swd_write_memory(uint32_t address, uint8_t* data, uint32_t size);
+
+/* Lockstep multi-port write (same address + same data). Reads remain single-port. */
+typedef struct {
+    uint32_t hit_bytes;
+    uint32_t fallback_cnt;
+} swd_multi_stats_t;
+
+extern swd_multi_stats_t swd_multi_stats;
+
+void   swd_multi_stats_reset(void);
+int8_t swd_write_memory_multi(uint8_t port_mask, uint32_t address, uint8_t *data, uint32_t size,
+                              uint8_t *fail_mask_out);
+
 typedef enum {
     SWD_SYSCALL_IDLE = 0,
     SWD_SYSCALL_RUNNING,

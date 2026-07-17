@@ -120,24 +120,6 @@ void DebugMon_Handler(void) {
 // {
 // }
 
-extern uint32_t DelayTimer;      // 延时计数器
-extern uint32_t SysTick_Count;   // 系统滴答计数器
-
-extern void Task_Remarks(void);   // 任务处理函数声明
-
-/**
- * @brief  This function handles SysTick Handler.
- * @param  None
- * @retval None
- */
-void SysTick_Handler(void) {
-    if (DelayTimer) {
-        DelayTimer--;   // 延时计数器递减
-    }
-    SysTick_Count = SysTick_Count + 1;   // 系统滴答计数器递增
-    Task_Remarks();                      // 任务处理
-}
-
 /*******************************************************************************
 * Function Name  : USB_IRQHandler
 * Description    : This function handles USB Low Priority interrupts

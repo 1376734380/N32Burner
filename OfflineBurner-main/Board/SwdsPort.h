@@ -28,6 +28,7 @@ extern const SwdsPortPin_t     SwdsPort_Config[SWDS_PORT_COUNT];
 
 void SwdsPort_Init(void);
 void SwdsPort_Select(uint8_t port);
+void SwdsPort_SetupMask(uint8_t port_mask);
 void SwdsPort_ReapplySwdClock(void);
 uint8_t SwdsPort_GetActive(void);
 void SwdsPort_OffAll(void);

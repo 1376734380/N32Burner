@@ -3584,63 +3584,6 @@
         <name>Arithmetic</name>
         <group>
             <name>algo</name>
-            <group>
-                <name>STM32F0xx</name>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F0xx\STM32F0xx_256_2K.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F0xx\STM32F0xx_64.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F0xx\STM32F0xx_OPT.c</name>
-                </file>
-            </group>
-            <group>
-                <name>STM32F1xx</name>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F1xx\STM32F10x_1024.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F1xx\STM32F10x_128.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F1xx\STM32F10x_512.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F1xx\STM32F10x_OPT.c</name>
-                </file>
-            </group>
-            <group>
-                <name>STM32F2xx</name>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F2xx\STM32F2xx_1024.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F2xx\STM32F2xx_OPT.c</name>
-                </file>
-            </group>
-            <group>
-                <name>STM32F3xx</name>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F3xx\STM32F3xx_512.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F3xx\STM32F3xx_OPT.c</name>
-                </file>
-            </group>
-            <group>
-                <name>STM32F4xx</name>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F4xx\STM32F40xxx_41xxx_OPT.c</name>
-                </file>
-                <file>
-                    <name>$PROJ_DIR$\..\Arithmetic\algo\STM32F4xx\STM32F4xx_1024.c</name>
-                </file>
-            </group>
-            <file>
-                <name>$PROJ_DIR$\..\Arithmetic\algo\flash_blob.c</name>
-            </file>
             <file>
                 <name>$PROJ_DIR$\..\Arithmetic\algo\flash_blob.h</name>
             </file>
@@ -3718,13 +3661,31 @@
             </group>
         </group>
         <group>
+            <name>N32WB03x</name>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x.h</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\n32wb03x_crc_blob.c</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x_flash.c</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x_flash.h</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x_FlashRead.c</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x_FlashRead.h</name>
+            </file>
+            <file>
+                <name>$PROJ_DIR$\..\Arithmetic\N32WB03x\N32WB03x_qflash_blob.c</name>
+            </file>
+        </group>
+        <group>
             <name>SWD</name>
-            <file>
-                <name>$PROJ_DIR$\..\Arithmetic\SWD\SWD_flash.c</name>
-            </file>
-            <file>
-                <name>$PROJ_DIR$\..\Arithmetic\SWD\SWD_flash.h</name>
-            </file>
             <file>
                 <name>$PROJ_DIR$\..\Arithmetic\SWD\SWD_host.c</name>
             </file>
@@ -3776,6 +3737,18 @@
         </file>
         <file>
             <name>$PROJ_DIR$\..\Board\SPI_Flash.h</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\Board\SwdsPort.c</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\Board\SwdsPort.h</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\Board\SwdsPort_Bitbang.h</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\Board\SwdsPort_Config.h</name>
         </file>
     </group>
     <group>
@@ -3837,6 +3810,9 @@
                 </file>
                 <file>
                     <name>$PROJ_DIR$\..\Library\CMSIS-DAP\Source\SW_DP.c</name>
+                </file>
+                <file>
+                    <name>$PROJ_DIR$\..\Library\CMSIS-DAP\Source\SW_DP_multi.c</name>
                 </file>
             </group>
         </group>
@@ -4023,6 +3999,12 @@
                 </file>
             </group>
         </group>
+    </group>
+    <group>
+        <name>readme</name>
+        <file>
+            <name>$PROJ_DIR$\..\readme\修改SWD端口相关信息</name>
+        </file>
     </group>
     <group>
         <name>User</name>

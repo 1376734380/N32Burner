@@ -41,9 +41,13 @@ typedef struct {
 
 RCC_ClocksTypeDef RCC_Clocks;   // 系统时钟频率
 
+extern __IO uint32_t DelayTimer;    // 延时计数器（定义见下方「延时功能」）
+extern __IO uint32_t SysTick_Count; // 系统滴答计数器
+
 /***************** 函数声明 *****************/
 
 void     Task_Process(void);      // 任务处理函数
+void     Task_Remarks(void);      // 任务节拍处理（由 SysTick_Handler 调用）
 void     TaskNull(void);          // 空任务
 void     Delay(uint32_t delay);   // 延时函数
 uint32_t SysTick_Get(void);       // 获取系统滴答计数值
@@ -53,7 +57,7 @@ uint32_t SysTick_Get(void);       // 获取系统滴答计数值
 TaskUnti_t TaskList[] = {
     /* 任务钩子，执行周期 */
     {TaskNull, 10},
-    {LED_Task, 50},       // LED任务，每500ms执行一次
+    {LED_Task, 50},       // LED任务，每50ms执行一次
     {Key_Task, 10},       // 按键任务，每10ms执行一次
     {Burner_Task, 10},    // 烧录任务 10ms（P3-2 已满足；交错 burst 内仍连续推进）
     {USB_Task, 100},      // 烧录任务，每100ms执行一次
@@ -104,6 +108,19 @@ int main(void) {
 }
 
 /***************** 任务调度功能 *****************/
+
+/**
+ * @brief  滴答定时器中断函数
+ * @note  任务调度函数的底层运行逻辑
+ * @retval None
+ */
+void SysTick_Handler(void) {
+    if (DelayTimer) {
+        DelayTimer--;   // 延时计数器递减
+    }
+    SysTick_Count = SysTick_Count + 1;   // 系统滴答计数器递增
+    Task_Remarks();                      // 任务处理
+}
 
 /**
  * @brief  任务调度函数

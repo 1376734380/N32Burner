@@ -110,6 +110,27 @@ void SwdsPort_Select(uint8_t port) {
     PORT_SWD_SETUP();
 }
 
+/*
+ * Configure SWD pins on every port in mask without High-Z'ing siblings.
+ * Used by lockstep multi-write. Leaves s_active_port invalid (0xFF) so the
+ * next SwdsPort_Select() always re-applies a single active port.
+ */
+void SwdsPort_SetupMask(uint8_t port_mask) {
+    uint8_t p;
+
+    for (p = 0U; p < SWDS_PORT_COUNT; p++) {
+        if (((port_mask >> p) & 1U) == 0U) {
+            continue;
+        }
+        if (!SWDS_PORT_ENABLED(p)) {
+            continue;
+        }
+        g_swd_active = SwdsPort_Config[p];
+        PORT_SWD_SETUP();
+    }
+    s_active_port = 0xFF;
+}
+
 void SwdsPort_ReapplySwdClock(void) {
     SwdsPort_ApplySwdClock(&g_swd_active);
 }

@@ -32,7 +32,7 @@
 #define CONFIG_DEFAULT_READ_PROTECTION 0              // 读保护
 #define CONFIG_DEFAULT_AUTO_RUN        1              // 自动运行
 #define CONFIG_DEFAULT_VERIFY          0              // 程序校验
-#define CONFIG_DEFAULT_FLASH_ADDRESS   "0x08000000"   // 烧录目标地址
+#define CONFIG_DEFAULT_FLASH_ADDRESS   "0x01000000"   // 烧录目标地址
 
 typedef struct {
     uint32_t FileAddress;          // 文件地址
